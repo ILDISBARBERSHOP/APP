@@ -1,5 +1,8 @@
-// Service Worker per PWA ILDI'S BARBERSHOP
-const CACHE_NAME = 'ildis-barbershop-v10';
+// Service Worker per PWA ILDI'S BARBERSHOP (con Notifiche Push Firebase FCM)
+importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
+
+const CACHE_NAME = 'ildis-barbershop-v16';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -9,6 +12,52 @@ const ASSETS_TO_CACHE = [
   './icon-512.png',
   './logo.png'
 ];
+
+// Configurazione Firebase Cloud Messaging
+firebase.initializeApp({
+  apiKey: "AIzaSyDOqoJRAWb4-BnDl5OS-2mgpydsm-vW6oI",
+  authDomain: "prenotazioni-e67ac.firebaseapp.com",
+  projectId: "prenotazioni-e67ac",
+  storageBucket: "prenotazioni-e67ac.firebasestorage.app",
+  messagingSenderId: "202091803651",
+  appId: "1:202091803651:web:8d10499c4827f11e9eca36"
+});
+
+const messaging = firebase.messaging();
+
+// Ricezione notifica push in background (quando l'app è chiusa o telefono bloccato)
+messaging.onBackgroundMessage((payload) => {
+  const data = (payload && payload.data) || {};
+  const notif = (payload && payload.notification) || {};
+  const title = data.title || notif.title || "ILDI'S BARBERSHOP";
+  const body = data.body || notif.body || "Hai un promemoria per il tuo appuntamento!";
+  const options = {
+    body: body,
+    icon: './icon-192.png',
+    badge: './icon-192.png',
+    tag: data.tag || 'ildis-reminder',
+    renotify: true,
+    vibrate: [200, 100, 200],
+    requireInteraction: true,
+    data: { url: data.url || './' }
+  };
+  return self.registration.showNotification(title, options);
+});
+
+// Apertura dell'app al tocco sulla notifica
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification && event.notification.data && event.notification.data.url) || './';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (let i = 0; i < clientList.length; i++) {
+        const client = clientList[i];
+        if ('focus' in client) return client.focus();
+      }
+      if (clients.openWindow) return clients.openWindow(targetUrl);
+    })
+  );
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
