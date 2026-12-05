@@ -587,7 +587,19 @@
                    !!localStorage.getItem('ildis_fcm_token');
         }
 
+        function notifyIframePushState() {
+            try {
+                if (iframe && iframe.contentWindow) {
+                    iframe.contentWindow.postMessage({
+                        type: 'ILDIS_PUSH_STATE',
+                        active: isPushActive()
+                    }, '*');
+                }
+            } catch (e) {}
+        }
+
         function updateBellUi() {
+            notifyIframePushState();
             const btn = document.getElementById('ildisBellBtn');
             if (!btn) return;
             const active = isPushActive();
@@ -673,36 +685,46 @@
             }
         }
 
+        let isTogglingPush = false;
+
         async function disattivaNotifichePush() {
+            if (isTogglingPush) return;
+            isTogglingPush = true;
             try {
                 const oldToken = localStorage.getItem('ildis_fcm_token');
                 localStorage.setItem('ildis_push_enabled', '0');
                 localStorage.removeItem('ildis_fcm_token');
                 if (oldToken) unregisterPushTokenOnServer(oldToken);
-                if (firebaseMessagingRef && typeof firebaseMessagingRef.deleteToken === 'function') {
-                    try { await firebaseMessagingRef.deleteToken(); } catch (e) {}
-                }
                 updateBellUi();
                 showPushToast('🔕 Notifiche disattivate.');
             } catch (err) {
                 updateBellUi();
                 showPushToast('🔕 Notifiche disattivate.');
+            } finally {
+                isTogglingPush = false;
             }
         }
 
         async function attivaNotifichePush() {
+            if (isTogglingPush) return;
             if (!('Notification' in window)) {
+                updateBellUi();
                 showPushToast('Su iPhone aggiungi prima l\'app alla schermata Home per attivare le notifiche.');
                 return;
             }
+            isTogglingPush = true;
             try {
                 const permission = await Notification.requestPermission();
                 if (permission !== 'granted') {
+                    localStorage.setItem('ildis_push_enabled', '0');
                     updateBellUi();
                     showPushToast('Notifiche bloccate dal browser. Abilitale dalle impostazioni del sito.');
                     return;
                 }
 
+                if (!swRegistrationRef && 'serviceWorker' in navigator) {
+                    try { swRegistrationRef = await navigator.serviceWorker.ready; } catch (e) {}
+                }
                 if (!firebaseMessagingRef) await initFirebasePush();
                 if (firebaseMessagingRef && swRegistrationRef) {
                     const token = await firebaseMessagingRef.getToken({
@@ -715,12 +737,27 @@
                         syncPushTokenToServer(token);
                         updateBellUi();
                         showPushToast('🔔 Notifiche attive');
+                    } else {
+                        updateBellUi();
+                        showPushToast('Impossibile ottenere il token notifiche. Riprova.');
                     }
+                } else {
+                    updateBellUi();
+                    showPushToast('Servizio notifiche in caricamento, riprova tra un attimo.');
                 }
             } catch (err) {
                 console.log('Errore attivazione push:', err);
+                updateBellUi();
                 showPushToast('Impossibile attivare le notifiche su questo browser.');
+            } finally {
+                isTogglingPush = false;
             }
+        }
+
+        if (iframe) {
+            iframe.addEventListener('load', () => {
+                notifyIframePushState();
+            });
         }
 
         // Comunicazione con l'iframe di prenotazione (collega numero telefono al token push)
@@ -736,6 +773,8 @@
                 if (savedToken) {
                     syncPushTokenToServer(savedToken, msg.telefono, msg.nome);
                 }
+            } else if (msg.type === 'ILDIS_GET_PUSH_STATE') {
+                notifyIframePushState();
             } else if (msg.type === 'ILDIS_REQUEST_PUSH') {
                 attivaNotifichePush();
             } else if (msg.type === 'ILDIS_TOGGLE_PUSH') {
