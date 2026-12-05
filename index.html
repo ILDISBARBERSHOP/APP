@@ -587,15 +587,22 @@
                    !!localStorage.getItem('ildis_fcm_token');
         }
 
-        function notifyIframePushState() {
-            try {
-                if (iframe && iframe.contentWindow) {
-                    iframe.contentWindow.postMessage({
-                        type: 'ILDIS_PUSH_STATE',
-                        active: isPushActive()
-                    }, '*');
-                }
-            } catch (e) {}
+        let lastIframeSource = null;
+
+        function notifyIframePushState(targetWin) {
+            const payload = {
+                type: 'ILDIS_PUSH_STATE',
+                active: isPushActive()
+            };
+            const targets = [];
+            if (targetWin) targets.push(targetWin);
+            if (lastIframeSource && targets.indexOf(lastIframeSource) === -1) targets.push(lastIframeSource);
+            if (iframe && iframe.contentWindow && targets.indexOf(iframe.contentWindow) === -1) targets.push(iframe.contentWindow);
+            for (let i = 0; i < targets.length; i++) {
+                try {
+                    targets[i].postMessage(payload, '*');
+                } catch (e) {}
+            }
         }
 
         function updateBellUi() {
@@ -764,6 +771,9 @@
         window.addEventListener('message', (event) => {
             const msg = event && event.data;
             if (!msg || typeof msg !== 'object') return;
+            if (event.source && event.source !== window) {
+                lastIframeSource = event.source;
+            }
             if (msg.type === 'ILDIS_LINK_PHONE' && msg.telefono) {
                 try {
                     localStorage.setItem('ildis_user_phone', String(msg.telefono));
@@ -774,7 +784,7 @@
                     syncPushTokenToServer(savedToken, msg.telefono, msg.nome);
                 }
             } else if (msg.type === 'ILDIS_GET_PUSH_STATE') {
-                notifyIframePushState();
+                notifyIframePushState(event.source);
             } else if (msg.type === 'ILDIS_REQUEST_PUSH') {
                 attivaNotifichePush();
             } else if (msg.type === 'ILDIS_TOGGLE_PUSH') {
